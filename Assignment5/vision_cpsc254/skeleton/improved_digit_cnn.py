@@ -24,15 +24,18 @@ class CNN(nn.Module):
         Students can modify channels, kernel sizes, dropout, etc.
         """
         super().__init__()
-        # TODO: Students may modify architecture for better performance
-        self.conv1 = nn.Conv2d(1, 16, 5, padding=2)   # fewer output channels, larger kernel
-        self.bn1 = nn.BatchNorm2d(16)
-        self.conv2 = nn.Conv2d(16, 32, 5, padding=2)
-        self.bn2 = nn.BatchNorm2d(32)
+        # Improved architecture: 3 conv blocks (3x3 kernels, more filters, BatchNorm)
+        # 28x28 -> pool -> 14x14 -> pool -> 7x7 -> pool -> 3x3
+        self.conv1 = nn.Conv2d(1, 32, 3, padding=1)
+        self.bn1 = nn.BatchNorm2d(32)
+        self.conv2 = nn.Conv2d(32, 64, 3, padding=1)
+        self.bn2 = nn.BatchNorm2d(64)
+        self.conv3 = nn.Conv2d(64, 128, 3, padding=1)
+        self.bn3 = nn.BatchNorm2d(128)
         self.pool = nn.MaxPool2d(2, 2)
-        self.dropout = nn.Dropout(0.3)
-        self.fc1 = nn.Linear(32 * 7 * 7, 64)
-        self.fc2 = nn.Linear(64, 10)
+        self.dropout = nn.Dropout(0.4)
+        self.fc1 = nn.Linear(128 * 3 * 3, 256)
+        self.fc2 = nn.Linear(256, 10)
 
     def forward(self, x):
         """
@@ -68,7 +71,7 @@ def set_seed(seed=42):
         torch.backends.cudnn.deterministic = True
 
 
-def train_one_epoch(model, loader, optimizer, criterion, device):
+def train_one_epoch(model, loader, optimizer, criterion, device, scheduler=None):
     """
     Train `model` for a single epoch over `loader`.
 
@@ -85,20 +88,16 @@ def train_one_epoch(model, loader, optimizer, criterion, device):
     model.train()
     running_loss = 0.0
     for imgs, labels in loader:
-        # TODO: Students should implement the training loop:
-        #   - move imgs and labels to device
-        #   - zero optimizer gradients
-        #   - perform forward pass, compute loss
-        #   - backpropagate and step optimizer
-        #   - accumulate running_loss
-        imgs = ???
-        labels = ???
-        optimizer.???
-        logits = ???
-        loss = ???
-        loss.???
-        optimizer.???
-        running_loss += ??? * ???
+        imgs = imgs.to(device)
+        labels = labels.to(device)
+        optimizer.zero_grad()
+        logits = model(imgs)
+        loss = criterion(logits, labels)
+        loss.backward()
+        optimizer.step()
+        if scheduler is not None:
+            scheduler.step()
+        running_loss += loss.item() * imgs.size(0)
     return running_loss / max(1, len(loader.dataset))
 
 
@@ -133,8 +132,7 @@ def main(args):
     """
     Main entrypoint for training a CNN on MNIST.
     This skeleton sets up datasets, dataloaders, model, loss and optimizer.
-    The training loop is present but the model saving step is left as a TODO
-    so students implement the persistence behavior themselves.
+    Trains the improved CNN and saves the best weights to improved_digit_cnn.pth.
     """
     # Device selection logic — required by unit tests to be present in source.
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
@@ -149,7 +147,14 @@ def main(args):
 
     # students may adjust num_workers for performance; keep 0 for portability
     num_workers = 0
-    train_ds = datasets.MNIST(root='.', train=True, download=True, transform=transform)
+    # Light augmentation (small rotations/shifts/scales) so the model generalizes to
+    # real handwriting that is not perfectly centered like MNIST.
+    train_transform = transforms.Compose([
+        transforms.RandomAffine(degrees=10, translate=(0.1, 0.1), scale=(0.9, 1.1)),
+        transforms.ToTensor(),
+        transforms.Normalize((0.1307,), (0.3081,))
+    ])
+    train_ds = datasets.MNIST(root='.', train=True, download=True, transform=train_transform)
     test_ds  = datasets.MNIST(root='.', train=False, download=True, transform=transform)
 
     train_loader = DataLoader(train_ds, batch_size=args.batch_size, shuffle=True,
@@ -160,15 +165,19 @@ def main(args):
     model = CNN().to(device)
     criterion = nn.CrossEntropyLoss()
     optimizer = optim.Adam(model.parameters(), lr=args.lr, weight_decay=1e-4)
+    # Decay the learning rate smoothly to fine-tune in later epochs
+    scheduler = optim.lr_scheduler.OneCycleLR(optimizer, max_lr=args.lr * 3,
+                                              epochs=args.epochs, steps_per_epoch=len(train_loader))
 
     best_acc = 0.0
     for epoch in range(1, args.epochs + 1):
-        loss = train_one_epoch(model, train_loader, optimizer, criterion, device)
+        loss = train_one_epoch(model, train_loader, optimizer, criterion, device, scheduler)
         acc = evaluate(model, test_loader, device)
         print(f"Epoch {epoch:02d}  Train loss: {loss:.4f}  Test Acc: {acc*100:.4f}%")
         if acc > best_acc:
             best_acc = acc
-            # TODO: save model here (students implement)
+            torch.save(model.state_dict(), args.out)
+            print(f"  Saved new best model to {args.out}")
 
     print(f"Best Test Accuracy during run: {best_acc*100:.4f}%")
 
@@ -179,5 +188,6 @@ if __name__ == '__main__':
     parser.add_argument('--batch-size', type=int, default=256)
     parser.add_argument('--lr', type=float, default=1e-3)
     parser.add_argument('--seed', type=int, default=42)
+    parser.add_argument('--out', type=str, default='improved_digit_cnn.pth')
     args = parser.parse_args()
     main(args)

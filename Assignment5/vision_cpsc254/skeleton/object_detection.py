@@ -73,6 +73,7 @@ def load_model(model_name='yolov5s', force_reload=False):
                 'ultralytics/yolov5',
                 model_name,
                 force_reload=force_reload,
+                trust_repo=True,  # skip the interactive "trust this repo?" prompt
                 verbose=False
             )
     except Exception:
@@ -92,7 +93,7 @@ def load_model(model_name='yolov5s', force_reload=False):
 
 def load_image(image_path):
     """Load an image using PIL."""
-    return Image.open(image_path)
+    return Image.open(image_path).convert('RGB')
 
 
 def perform_inference(model, image):
@@ -110,8 +111,8 @@ def extract_predictions(results):
     df = results.pandas().xyxy[0]
     if not df.empty:
         print("\n✅ Objects detected:")
-        # TODO: Print the object names and confidences in the
-        # format: " - <name>: <confidence>"
+        for _, row in df.iterrows():
+            print(f" - {row['name']}: {row['confidence']:.2f}")
     else:
         print("\n⚠️ No objects detected.")
     return df
@@ -128,7 +129,17 @@ def draw_bounding_boxes(image_cv, predictions):
     if predictions.empty:
         return image_cv
 
-    # TODO: Students should implement drawing bounding boxes and labels
+    colors = [(0, 200, 0), (255, 128, 0), (0, 0, 255), (255, 0, 255), (0, 200, 255)]
+    for i, (_, row) in enumerate(predictions.iterrows()):
+        x1, y1, x2, y2 = int(row['xmin']), int(row['ymin']), int(row['xmax']), int(row['ymax'])
+        color = colors[i % len(colors)]
+        label = f"{row['name']} {row['confidence']:.2f}"
+        cv2.rectangle(image_cv, (x1, y1), (x2, y2), color, 2)
+        (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 2)
+        ty = max(y1, th + 6)
+        cv2.rectangle(image_cv, (x1, ty - th - 6), (x1 + tw + 4, ty), color, -1)
+        cv2.putText(image_cv, label, (x1 + 2, ty - 4), cv2.FONT_HERSHEY_SIMPLEX, 0.6,
+                    (255, 255, 255), 2, cv2.LINE_AA)
     return image_cv
 
 
@@ -159,13 +170,12 @@ def print_bounding_boxes(predictions):
     print("\n📦 Bounding boxes:")
     for _, row in predictions.iterrows():
         try:
-            # TODO: Get the coordinates, label, and confidence from the row
-            x1 = ???
-            y1 = ???
-            x2 = ???
-            y2 = ???
-            label = ???
-            conf = ???
+            x1 = int(row['xmin'])
+            y1 = int(row['ymin'])
+            x2 = int(row['xmax'])
+            y2 = int(row['ymax'])
+            label = row['name']
+            conf = float(row['confidence'])
             print(f"{label}: {x1},{y1},{x2},{y2} (conf={conf:.2f})")
         except Exception:
             # Fallback: print the raw row if formatting fails
@@ -176,8 +186,14 @@ def print_bounding_boxes(predictions):
 # Main pipeline
 # ==============================================================
 
-def run_object_detection(img_path='objects.jpg', model_name='yolov5s'):
+# Ground-truth objects in datasets/objects/objects.jpg (identified by looking at the image)
+GROUND_TRUTH = ['person', 'cat', 'dog']
+
+
+def run_object_detection(img_path='objects.jpg', model_name='yolov5s',
+                         output_path=None, show=True):
     """Main pipeline to perform object detection."""
+    print(f"Ground-truth objects: {GROUND_TRUTH}")
     print("🔍 Loading model...")
     model = load_model(model_name)
 
@@ -188,13 +204,20 @@ def run_object_detection(img_path='objects.jpg', model_name='yolov5s'):
     results = perform_inference(model, img)
 
     predictions = extract_predictions(results)
+    predicted = list(predictions['name']) if not predictions.empty else []
+    print(f"\nPredicted objects:    {predicted}")
 
     # Print bounding boxes (newly added feature)
     print_bounding_boxes(predictions)
 
     img_cv = convert_to_opencv(img)
     img_with_boxes = draw_bounding_boxes(img_cv, predictions)
-    display_with_opencv(img_with_boxes)
+    if output_path:
+        cv2.imwrite(output_path, img_with_boxes)
+        print(f"\nSaved annotated image to {output_path}")
+    if show:
+        display_with_opencv(img_with_boxes)
+    return predictions
 
 
 # ==============================================================
@@ -202,4 +225,14 @@ def run_object_detection(img_path='objects.jpg', model_name='yolov5s'):
 # ==============================================================
 
 if __name__ == '__main__':
-    run_object_detection('../datasets/objects/objects.jpg', 'yolov5s')
+    import argparse
+    # Windows consoles default to cp1252, which can't print the emoji used above
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    parser = argparse.ArgumentParser(description="YOLOv5 object detection")
+    parser.add_argument('--image', default='../datasets/objects/objects.jpg')
+    parser.add_argument('--model', default='yolov5s')
+    parser.add_argument('--output', default='objects_detected.jpg')
+    parser.add_argument('--no-show', action='store_true', help="Don't open an OpenCV window")
+    args = parser.parse_args()
+    run_object_detection(args.image, args.model, args.output, show=not args.no_show)
