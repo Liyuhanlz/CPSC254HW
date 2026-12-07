@@ -135,10 +135,6 @@ def load_pretrained_resnet(name: str = "resnet50", device='cpu'):
     # and returns weights_enum and transforms when possible.
     try:
         # TODO: implement torchvision weights API usage here
-#        weights_enum = getattr(???)
-#        weights = weights_enum.???
-#        model = model_fn(weights=???).to(???)
-#        preprocess = ???.transforms()
 
         weights_enum = torchvision.models.ResNet50_Weights
         weights = weights_enum.DEFAULT
@@ -148,7 +144,6 @@ def load_pretrained_resnet(name: str = "resnet50", device='cpu'):
 
     except Exception:
         # TODO: implement fallback to non-pretrained model and basic preprocess
-#        model = model_fn(???).to(???)
         model = model_fn(weights=None).to(device)
         preprocess = torchvision.transforms.Compose([
             torchvision.transforms.Resize(256),
@@ -173,11 +168,6 @@ def model_summary(model: nn.Module):
     summary = {
         "total_params": total_params,
         "trainable_params": trainable_params,
-#        "conv_layers_count": ???,
-#        "conv_out_channels": ???,
-#        "batchnorm_count": ???,
-#        "linear_layers_count": ???,
-#        "layers_with_params_count": ???,
 
         "conv_layers_count": len([m for m in model.modules() if isinstance(m, nn.Conv2d)]),
         "conv_out_channels": [m.out_channels for m in model.modules() if isinstance(m, nn.Conv2d)],
@@ -199,6 +189,11 @@ def print_model_info(name: str, summary: dict, labels):
     print(f"Top-level modules: {summary.get('top_level_modules')}")
     print(f"Total parameters: {summary.get('total_params'):,}")
     print(f"Trainable parameters: {summary.get('trainable_params'):,}")
+    print(f"Convolution Layers: {summary.get('conv_layers_count')}")
+    print(f"BatchNorm Layers: {summary.get('batchnorm_count')}")
+    print(f"Linear Layers: {summary.get('linear_layers_count')}")
+    print(f"Layers with Parameters: {summary.get('layers_with_params_count')}")
+    print(f"Sample Filter Counts: {summary.get('conv_out_channels')[:10]}")
     if labels is not None:
         print(f"ImageNet label count available: {len(labels)}")
     else:
@@ -289,8 +284,6 @@ def predict_image(model, preprocess, image_path: Path, device='cpu'):
     Students should ensure preprocessing matches the model's expected transforms.
     """
     # TODO: Open the image, convert it to RGB, apply preprocess, move to device
-#    img = ???
-#    inp = ???
 
     img = Image.open(image_path).convert("RGB")
     inp = preprocess(img).unsqueeze(0).to(device)
